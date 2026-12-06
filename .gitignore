@@ -1,0 +1,6 @@
+﻿# никогда не коммитить секреты
+secrets-to-add.txt
+telegram.json
+*.keys.json
+tokens.json
+time-log.csv
