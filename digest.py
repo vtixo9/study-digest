@@ -99,7 +99,7 @@ def build(mode, token):
 
         # 1) из календаря: задачи, отмеченные выполненными сегодня
         stamp = now.strftime("%Y-%m-%d")
-        for e in get_events(token, "primary", today - timedelta(days=1), today + timedelta(days=1)):
+        for e in get_events(token, "primary", today - timedelta(days=7), today + timedelta(days=1)):
             props = (e.get("extendedProperties") or {}).get("private") or {}
             if props.get("dshCompleted") == stamp:
                 done_today.append({"task": e.get("summary", ""), "minutes": props.get("dshMinutes", "0")})
