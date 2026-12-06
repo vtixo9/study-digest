@@ -155,11 +155,13 @@ def build(mode, token):
             add("За неделю нет отмеченных задач — журнал пуст.")
         add()
 
-    # дедлайны
+    # дедлайны (без выполненных и архивных)
+    skip_colors = ("2", "8")
     upcoming = [e for e in get_events(token, "primary", today, today + timedelta(days=4))
-                if e.get("colorId") != "2"]
+                if e.get("colorId") not in skip_colors]
     overdue = [e for e in get_events(token, "primary", today - timedelta(days=14), today)
-               if e.get("colorId") != "2" and not (e.get("summary") or "").startswith("Train")]
+               if e.get("colorId") not in skip_colors
+               and not (e.get("summary") or "").startswith("Train")]
 
     if upcoming:
         add(f"Дедлайны (до {(today + timedelta(days=3)).strftime('%d.%m')}):")
