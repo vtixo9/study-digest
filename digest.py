@@ -120,6 +120,41 @@ def build(mode, token):
             add("Записей о выполненных задачах нет.")
         add()
 
+    elif mode == "weekly":
+        add(f"📊 Разбор недели ({(today - timedelta(days=6)).strftime('%d.%m')} – {today.strftime('%d.%m')})")
+        add()
+        week_events = get_events(token, "primary", today - timedelta(days=7), today + timedelta(days=1))
+        done_week, late, minutes = [], 0, 0
+        for e in week_events:
+            props = (e.get("extendedProperties") or {}).get("private") or {}
+            stamp = props.get("dshCompleted")
+            if not stamp:
+                continue
+            try:
+                when = datetime.strptime(stamp, "%Y-%m-%d").date()
+            except ValueError:
+                continue
+            if when < (today - timedelta(days=6)).date():
+                continue
+            mins = int(props.get("dshMinutes", "0") or 0)
+            minutes += mins
+            start, _ = ev_start(e)
+            if start.date() < when:
+                late += 1
+            done_week.append((e.get("summary", ""), mins))
+
+        if done_week:
+            add(f"Сделано: {len(done_week)} задач, {minutes/60:.1f} ч")
+            add(f"Среднее на задачу: {minutes // len(done_week)} мин")
+            if late:
+                add(f"Закрыто после дедлайна: {late}")
+            add()
+            for name, mins in sorted(done_week, key=lambda x: -x[1])[:7]:
+                add(f"  • {name} — {mins} мин")
+        else:
+            add("За неделю нет отмеченных задач — журнал пуст.")
+        add()
+
     # дедлайны
     upcoming = [e for e in get_events(token, "primary", today, today + timedelta(days=4))
                 if e.get("colorId") != "2"]

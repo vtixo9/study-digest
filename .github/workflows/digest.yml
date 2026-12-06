@@ -2,13 +2,16 @@ name: Study digest
 
 on:
   schedule:
-    # 07:30 МСК = 04:30 UTC, 21:30 МСК = 18:30 UTC
+    # 07:30 МСК = 04:30 UTC
     - cron: "30 4 * * *"
+    # 21:30 МСК = 18:30 UTC
     - cron: "30 18 * * *"
+    # воскресенье 20:00 МСК = 17:00 UTC — разбор недели
+    - cron: "0 17 * * 0"
   workflow_dispatch:
     inputs:
       mode:
-        description: "morning или evening (пусто — определится по времени МСК)"
+        description: "morning / evening / weekly (пусто — определится автоматически)"
         required: false
         default: ""
 
@@ -30,6 +33,14 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Archive stale tasks
+        continue-on-error: true
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+        run: python archive.py
+
       - name: Send digest
         env:
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
@@ -37,5 +48,5 @@ jobs:
           GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          MODE: ${{ github.event.inputs.mode }}
+          MODE: ${{ github.event.inputs.mode || (github.event.schedule == '0 17 * * 0' && 'weekly' || '') }}
         run: python digest.py
