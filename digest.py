@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 """Сводка учёбы в Telegram. Работает в GitHub Actions, без компьютера.
 
 Переменные окружения (в репозитории — через Secrets):
@@ -8,6 +8,7 @@
 """
 import json
 import re
+import html as _html
 import os
 import sys
 import urllib.parse
@@ -71,6 +72,34 @@ def ev_start(ev):
     return datetime.fromisoformat(s["date"]).replace(tzinfo=MSK), True
 
 
+# цветовые маркеры пар — как colorId в календаре
+CLASS_MARK = {"9": "🔵", "7": "🟢", "11": "🔴"}
+DEFAULT_CLASS_MARK = "⚪"
+
+
+def esc(s):
+    return _html.escape(s or '', quote=False)
+
+
+def class_mark(ev):
+    return CLASS_MARK.get(str(ev.get("colorId") or ""), DEFAULT_CLASS_MARK)
+
+
+def short_room(loc):
+    """'408, Лабораторный корпус' -> '408L'; '423а, Лабораторный корпус' -> '423аL'."""
+    if not loc:
+        return ""
+    m = re.match(r"^([^,]+),\s*(.+)$", loc.strip())
+    if not m:
+        return loc.strip()
+    room, building = m.group(1).strip(), m.group(2).strip().lower()
+    letters = {"центральный": "C", "лабораторный": "L", "бизнес": "B", "первый": "F"}
+    for key, letter in letters.items():
+        if key in building:
+            return f"{room} {letter}"
+    return room
+
+
 def build(mode, token):
     now = datetime.now(MSK)
     today = now.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -85,10 +114,15 @@ def build(mode, token):
         pairs = [e for e in get_events(token, SCHEDULE_CAL, today, today + timedelta(days=1))
                  if not (e.get("summary") or "").startswith(("ЗАЧ", "ЭКЗАМ"))]
         if pairs:
-            add("Пары сегодня:")
+            add("📚 <b>Пары сегодня</b>")
             for p in pairs:
                 start, allday = ev_start(p)
-                add(f"  {'' if allday else start.strftime('%H:%M')}  {p.get('summary','')}".rstrip())
+                room = short_room(p.get("location", ""))
+                tm = "" if allday else start.strftime("%H:%M")
+                line = f"{class_mark(p)} <b>{tm}</b> {esc(p.get('summary',''))}" if tm else f"{class_mark(p)} {esc(p.get('summary',''))}"
+                if room:
+                    line += f" — <i>{room}</i>"
+                add(line)
             add()
 
         exams = []  # блок сессии убран по просьбе владельца
@@ -157,32 +191,41 @@ def build(mode, token):
             add("За неделю нет отмеченных задач — журнал пуст.")
         add()
 
-    # дополнительные календари: ЛИЧНОЕ, Актив, Отработки
+    # дополнительные календари
+    MARKERS = {"ЛИЧНОЕ": "🟪", "Отработки": "⏳"}
+    HEADERS = {"ЛИЧНОЕ": "ЛИЧНОЕ", "Отработки": "Отработки", "Актив": "Актив"}
+
     for label, cal_id in EXTRA_CALS.items():
-        evs = get_events(token, cal_id, today - timedelta(days=14),
-                         today + timedelta(days=30))
+        if label == "Актив":
+            continue                       # по просьбе владельца не показываем
+        evs = get_events(token, cal_id, today, today + timedelta(days=30))
         shown = []
+        week_end = today + timedelta(days=(6 - today.weekday()) + 1)   # до воскресенья включительно
+
         for e in evs:
             start, allday = ev_start(e)
+            if start.date() < today.date():
+                continue
+            # отработки — только текущая неделя (до воскресенья)
+            if label == "Отработки" and start >= week_end:
+                continue
             title = (e.get("summary") or "").strip()
-            # если в названии уже есть время (18.00 / 11.40) — не дублируем
             tm = "" if allday else start.strftime("%H:%M")
             if re.search(r"\d{1,2}[.:]\d{2}", title):
                 tm = ""
             days = (start.date() - today.date()).days
-            if days < 0:
-                continue                      # прошедшие не показываем
-            if mode in ("morning", "weekly") and days > 21:
-                continue                      # утренняя сводка — только близкое
             when = "сегодня" if days == 0 else "завтра" if days == 1 else f"через {days} дн."
             shown.append((start, tm, when, title))
 
-        if shown:
-            add(f"{label}:")
-            for start, tm, when, title in sorted(shown, key=lambda x: x[0]):
-                prefix = f"{tm} " if tm else ""
-                add(f"  • {prefix}{title} — {when}")
-            add()
+        if not shown:
+            continue
+
+        marker = MARKERS.get(label, "•")
+        add(f"{marker} <b>{HEADERS.get(label, label)}</b>")
+        for start, tm, when, title in sorted(shown, key=lambda x: x[0]):
+            prefix = f"<b>{tm}</b> " if tm else ""
+            add(f"• {prefix}{esc(title)} — <i>{when}</i>")
+        add()
 
     skip_colors = ("2", "8")
     upcoming = [e for e in get_events(token, "primary", today, today + timedelta(days=4))
@@ -192,24 +235,26 @@ def build(mode, token):
                and not (e.get("summary") or "").startswith("Train")]
 
     if upcoming:
-        add(f"Дедлайны (до {(today + timedelta(days=3)).strftime('%d.%m')}):")
+        add(f"🟠 <b>Дедлайны</b> (до {(today + timedelta(days=3)).strftime('%d.%m')})")
         for u in upcoming:
             start, _ = ev_start(u)
             d = (start.date() - today.date()).days
             when = "сегодня" if d == 0 else "завтра" if d == 1 else f"через {d} дн."
-            add(f"🔵 {u.get('summary','')} — {when}")
+            add(f"• {esc(u.get('summary',''))} — <i>{when}</i>")
         add()
     if overdue:
-        add("Просрочено:")
+        add("⚠️ <b>Просрочено</b>")
         for o in overdue:
             start, _ = ev_start(o)
-            add(f"⚠️ {o.get('summary','')} — {start.strftime('%d.%m')}")
+            add(f"• {esc(o.get('summary',''))} — <i>{start.strftime('%d.%m')}</i>")
 
     return "\n".join(lines).strip() or "Пусто."
 
 
 def send(text):
-    payload = json.dumps({"chat_id": TG_CHAT, "text": text}).encode("utf-8")
+    payload = json.dumps({"chat_id": TG_CHAT, "text": text,
+                          "parse_mode": "HTML",
+                          "disable_web_page_preview": True}).encode("utf-8")
     res = http(f"https://api.telegram.org/bot{TG_TOKEN}/sendMessage", payload,
                {"Content-Type": "application/json; charset=utf-8"})
     if not res.get("ok"):
@@ -238,3 +283,4 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+
