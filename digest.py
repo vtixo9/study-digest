@@ -29,6 +29,9 @@ EXTRA_CALS = {
 # задачи — из основного календаря, дедлайны — из отдельного
 TASKS_CAL = "primary"
 DEADLINES_CAL = "54ebe4a25ac3fa170fbd106d37c603ac4ee1bd0360dea4a24d2f65429055372e@group.calendar.google.com"
+PLAN_CAL = "8a2152c23e638591caee76f17ecea15784d3310dc2044c27650e4a3b62ae36a4@group.calendar.google.com"
+
+MARK_PLAN = "📋"
 
 TG_TOKEN = os.environ.get("TELEGRAM_TOKEN", "")
 TG_CHAT = os.environ.get("TELEGRAM_CHAT_ID", "")
@@ -236,6 +239,20 @@ def build(mode, token):
         for start, tm, when, title in sorted(shown, key=lambda x: x[0]):
             prefix = f"<b>{tm}</b> " if tm else ""
             add(f"• {prefix}{esc(title)} — <i>{when}</i>")
+        add()
+
+    # ПЛАН — рабочие блоки на сегодня из календаря «План»
+    plan_events = [e for e in get_events(token, PLAN_CAL, today, today + timedelta(days=1))]
+    if plan_events:
+        add(f"{MARK_PLAN} <b>План на сегодня</b>")
+        for p in sorted(plan_events, key=lambda x: ev_start(x)[0]):
+            start, allday = ev_start(p)
+            end = start + timedelta(minutes=105)
+            if p.get("end", {}).get("dateTime"):
+                end = datetime.fromisoformat(p["end"]["dateTime"]).astimezone(MSK)
+            mins = int((end - start).total_seconds() / 60)
+            add(f"• <b>{start.strftime('%H:%M')}–{end.strftime('%H:%M')}</b> "
+                f"{esc(p.get('summary',''))} <i>({mins} мин)</i>")
         add()
 
     # ЗАДАЧИ — из календаря РАДИК, на сегодня
