@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 """Сводка учёбы в Telegram. Работает в GitHub Actions, без компьютера.
 
 Переменные окружения (в репозитории — через Secrets):
@@ -7,6 +7,7 @@
     MODE  — необязательно: morning | evening | weekly (иначе по времени МСК)
 """
 import json
+import re
 import os
 import sys
 import urllib.parse
@@ -16,6 +17,14 @@ from datetime import datetime, timedelta, timezone
 MSK = timezone(timedelta(hours=3))
 WEEKDAYS = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]
 SCHEDULE_CAL = "76953ac64c4a43e47d2cf3eefcca1872ec92d9347c4c37e2cfc60b6d1acd2bd6@group.calendar.google.com"
+
+# дополнительные календари: подпись -> id
+EXTRA_CALS = {
+    "ЛИЧНОЕ":    "d30a1d0ce2dfdfe7667a845bd64f0893c4392e2fcb9bbcb59ed39c35b4f8337e@group.calendar.google.com",
+    "Актив":     "a1086941223c21794e2f5087a34c4eb13e9957ac4041b6130467916a647b5de6@group.calendar.google.com",
+    "Отработки": "5144bb0cb9c56119c67f79d060f4314c9ac3522708eced1366fc35736397bbd9@group.calendar.google.com",
+}
+
 TG_TOKEN = os.environ.get("TELEGRAM_TOKEN", "")
 TG_CHAT = os.environ.get("TELEGRAM_CHAT_ID", "")
 
@@ -82,14 +91,7 @@ def build(mode, token):
                 add(f"  {'' if allday else start.strftime('%H:%M')}  {p.get('summary','')}".rstrip())
             add()
 
-        exams = [e for e in get_events(token, SCHEDULE_CAL, today, today + timedelta(days=21))
-                 if (e.get("summary") or "").startswith(("ЗАЧ", "ЭКЗАМ"))]
-        if exams:
-            add("Сессия:")
-            for x in exams:
-                start, _ = ev_start(x)
-                add(f"🔴 {x.get('summary','')} — {start.strftime('%d.%m')} (через {(start.date()-today.date()).days} дн.)")
-            add()
+        exams = []  # блок сессии убран по просьбе владельца
 
     elif mode == "evening":
         add(f"🌙 Итоги {now.strftime('%d.%m')}")
@@ -155,7 +157,33 @@ def build(mode, token):
             add("За неделю нет отмеченных задач — журнал пуст.")
         add()
 
-    # дедлайны (без выполненных и архивных)
+    # дополнительные календари: ЛИЧНОЕ, Актив, Отработки
+    for label, cal_id in EXTRA_CALS.items():
+        evs = get_events(token, cal_id, today - timedelta(days=14),
+                         today + timedelta(days=30))
+        shown = []
+        for e in evs:
+            start, allday = ev_start(e)
+            title = (e.get("summary") or "").strip()
+            # если в названии уже есть время (18.00 / 11.40) — не дублируем
+            tm = "" if allday else start.strftime("%H:%M")
+            if re.search(r"\d{1,2}[.:]\d{2}", title):
+                tm = ""
+            days = (start.date() - today.date()).days
+            if days < 0:
+                continue                      # прошедшие не показываем
+            if mode in ("morning", "weekly") and days > 21:
+                continue                      # утренняя сводка — только близкое
+            when = "сегодня" if days == 0 else "завтра" if days == 1 else f"через {days} дн."
+            shown.append((start, tm, when, title))
+
+        if shown:
+            add(f"{label}:")
+            for start, tm, when, title in sorted(shown, key=lambda x: x[0]):
+                prefix = f"{tm} " if tm else ""
+                add(f"  • {prefix}{title} — {when}")
+            add()
+
     skip_colors = ("2", "8")
     upcoming = [e for e in get_events(token, "primary", today, today + timedelta(days=4))
                 if e.get("colorId") not in skip_colors]
