@@ -26,6 +26,10 @@ EXTRA_CALS = {
     "Отработки": "5144bb0cb9c56119c67f79d060f4314c9ac3522708eced1366fc35736397bbd9@group.calendar.google.com",
 }
 
+# задачи — из основного календаря, дедлайны — из отдельного
+TASKS_CAL = "primary"
+DEADLINES_CAL = "54ebe4a25ac3fa170fbd106d37c603ac4ee1bd0360dea4a24d2f65429055372e@group.calendar.google.com"
+
 TG_TOKEN = os.environ.get("TELEGRAM_TOKEN", "")
 TG_CHAT = os.environ.get("TELEGRAM_CHAT_ID", "")
 
@@ -73,8 +77,15 @@ def ev_start(ev):
 
 
 # цветовые маркеры пар — как colorId в календаре
-CLASS_MARK = {"9": "🔵", "7": "🟢", "11": "🔴"}
+# 11 = красный (лабораторные), 10 = зелёный (лекции), 1 = синий (упражнения)
+CLASS_MARK = {"11": "🔴", "10": "🟢", "1": "🔵"}
 DEFAULT_CLASS_MARK = "⚪"
+
+# маркеры блоков
+MARK_PERSONAL = "🟣"   # личное — фиолетовый кружок
+MARK_TASKS = "🟦"      # задачи РАДИК — синий квадрат
+MARK_RETAKE = "⏳"     # отработки
+MARK_DEADLINE = "🟠"   # дедлайны
 
 
 def esc(s):
@@ -192,7 +203,7 @@ def build(mode, token):
         add()
 
     # дополнительные календари
-    MARKERS = {"ЛИЧНОЕ": "🟪", "Отработки": "⏳"}
+    MARKERS = {"ЛИЧНОЕ": MARK_PERSONAL, "Отработки": MARK_RETAKE}
     HEADERS = {"ЛИЧНОЕ": "ЛИЧНОЕ", "Отработки": "Отработки", "Актив": "Актив"}
 
     for label, cal_id in EXTRA_CALS.items():
@@ -227,24 +238,36 @@ def build(mode, token):
             add(f"• {prefix}{esc(title)} — <i>{when}</i>")
         add()
 
+    # ЗАДАЧИ — из календаря РАДИК, на сегодня
     skip_colors = ("2", "8")
-    upcoming = [e for e in get_events(token, "primary", today, today + timedelta(days=4))
-                if e.get("colorId") not in skip_colors]
-    overdue = [e for e in get_events(token, "primary", today - timedelta(days=14), today)
-               if e.get("colorId") not in skip_colors
-               and not (e.get("summary") or "").startswith("Train")]
+    today_tasks = [e for e in get_events(token, TASKS_CAL, today, today + timedelta(days=1))
+                   if e.get("colorId") not in skip_colors
+                   and not (e.get("summary") or "").startswith("Train")]
+    if today_tasks:
+        add(f"{MARK_TASKS} <b>Задачи на сегодня</b>")
+        for t in sorted(today_tasks, key=lambda x: ev_start(x)[0]):
+            add(f"• {esc(t.get('summary',''))}")
+        add()
 
-    if upcoming:
-        add(f"🟠 <b>Дедлайны</b> (до {(today + timedelta(days=3)).strftime('%d.%m')})")
-        for u in upcoming:
+    # ДЕДЛАЙНЫ — из календаря «дед лайны», на 3 дня вперёд
+    deadlines = [e for e in get_events(token, DEADLINES_CAL, today, today + timedelta(days=4))
+                 if e.get("colorId") not in skip_colors]
+    if deadlines:
+        add(f"{MARK_DEADLINE} <b>Дедлайны</b> (3 дня)")
+        for u in sorted(deadlines, key=lambda x: ev_start(x)[0]):
             start, _ = ev_start(u)
             d = (start.date() - today.date()).days
             when = "сегодня" if d == 0 else "завтра" if d == 1 else f"через {d} дн."
             add(f"• {esc(u.get('summary',''))} — <i>{when}</i>")
         add()
+
+    # просроченные задачи — отдельно
+    overdue = [e for e in get_events(token, TASKS_CAL, today - timedelta(days=14), today)
+               if e.get("colorId") not in skip_colors
+               and not (e.get("summary") or "").startswith("Train")]
     if overdue:
         add("⚠️ <b>Просрочено</b>")
-        for o in overdue:
+        for o in sorted(overdue, key=lambda x: ev_start(x)[0]):
             start, _ = ev_start(o)
             add(f"• {esc(o.get('summary',''))} — <i>{start.strftime('%d.%m')}</i>")
 
