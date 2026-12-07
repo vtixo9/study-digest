@@ -220,8 +220,8 @@ def build(mode, token):
             start, allday = ev_start(e)
             if start.date() < today.date():
                 continue
-            # отработки — только текущая неделя (до воскресенья)
-            if label == "Отработки" and start >= week_end:
+            # ЛИЧНОЕ и отработки — только текущая неделя (до воскресенья включительно)
+            if label in ("Отработки", "ЛИЧНОЕ") and start >= week_end:
                 continue
             title = (e.get("summary") or "").strip()
             tm = "" if allday else start.strftime("%H:%M")
@@ -255,18 +255,10 @@ def build(mode, token):
                 f"{esc(p.get('summary',''))} <i>({mins} мин)</i>")
         add()
 
-    # ЗАДАЧИ — из календаря РАДИК, на сегодня
-    skip_colors = ("2", "8")
-    today_tasks = [e for e in get_events(token, TASKS_CAL, today, today + timedelta(days=1))
-                   if e.get("colorId") not in skip_colors
-                   and not (e.get("summary") or "").startswith("Train")]
-    if today_tasks:
-        add(f"{MARK_TASKS} <b>Задачи на сегодня</b>")
-        for t in sorted(today_tasks, key=lambda x: ev_start(x)[0]):
-            add(f"• {esc(t.get('summary',''))}")
-        add()
+    # ЗАДАЧИ — убраны: их время и так видно в блоке «План на сегодня»
 
     # ДЕДЛАЙНЫ — из календаря «дед лайны», на 3 дня вперёд
+    skip_colors = ("2", "8")
     deadlines = [e for e in get_events(token, DEADLINES_CAL, today, today + timedelta(days=4))
                  if e.get("colorId") not in skip_colors]
     if deadlines:
